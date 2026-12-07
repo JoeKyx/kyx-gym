@@ -77,12 +77,16 @@ it('advertises only allowed tools and never workout mutation or deletion', () =>
   const write = toolsFor(['plans.write']);
   expect(write.map((t) => t.name)).toEqual([
     'create_cardio_session',
+    'log_workout_feedback',
     'create_plan',
     'update_plan',
   ]);
   const all = toolsFor(['training.read', 'plans.write', 'exercises.write']);
-  expect(all.some((t) => /delete|start_plan|save_feedback/.test(t.name))).toBe(
-    false
+  expect(
+    all.some((t) => /delete|start_plan|save_feedback|webhook/.test(t.name))
+  ).toBe(false);
+  expect(read.map((t) => t.name)).toEqual(
+    expect.arrayContaining(['get_next_session', 'list_events'])
   );
   for (const tool of all)
     expect(tool.inputSchema.additionalProperties).toBe(false);
@@ -167,4 +171,16 @@ it('validates workout date filters and advertises them to MCP clients', () => {
     },
   });
   expect(tool?.description).toContain('created_at');
+});
+it('requires at least one feedback field and bounds the scales', () => {
+  const f = inputs.log_workout_feedback;
+  expect(f.safeParse({}).success).toBe(false);
+  expect(f.safeParse({ note: '' }).success).toBe(false);
+  expect(f.safeParse({ mood: 6 }).success).toBe(false);
+  expect(f.safeParse({ mood: 4, pain: 'Schulter zwickt' }).success).toBe(true);
+  expect(jsonSchema(f)).toMatchObject({ required: [] });
+  expect(
+    inputs.save_webhook.safeParse({ url: 'http://example.com' }).success
+  ).toBe(false);
+  expect(inputs.save_webhook.safeParse({ url: '' }).success).toBe(true);
 });

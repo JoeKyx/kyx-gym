@@ -5,7 +5,11 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
-import { inputs, Operation } from '@/lib/integrations/contracts';
+import {
+  assistantOperations,
+  inputs,
+  Operation,
+} from '@/lib/integrations/contracts';
 import { syncCookies } from '@/lib/supabase-cookie-adapter';
 
 export class ApiError extends Error {
@@ -57,7 +61,11 @@ export const hash = (value: string) =>
   createHash('sha256').update(value).digest('base64url');
 export const secret = () => randomBytes(32).toString('base64url');
 export async function rpc(
-  name: 'gym_agent_execute' | 'gym_cardio_execute' | 'gym_oauth',
+  name:
+    | 'gym_agent_execute'
+    | 'gym_cardio_execute'
+    | 'gym_assistant_execute'
+    | 'gym_oauth',
   args: Record<string, unknown>
 ) {
   const { data, error } = await admin().rpc(name, args);
@@ -148,11 +156,18 @@ export async function execute(
     'get_cardio_session',
     'create_cardio_session',
   ].includes(op);
-  return rpc(cardio ? 'gym_cardio_execute' : 'gym_agent_execute', {
-    op,
-    a: inputs[op].parse(raw),
-    ...auth,
-  });
+  return rpc(
+    cardio
+      ? 'gym_cardio_execute'
+      : assistantOperations.includes(op)
+      ? 'gym_assistant_execute'
+      : 'gym_agent_execute',
+    {
+      op,
+      a: inputs[op].parse(raw),
+      ...auth,
+    }
+  );
 }
 export function redirectAllowed(value: string) {
   try {

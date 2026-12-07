@@ -53,6 +53,12 @@ await db.exec(
     'utf8'
   )
 );
+await db.exec(
+  readFileSync(
+    'supabase/migrations/20261207100000_assistant_events_feedback.sql',
+    'utf8'
+  )
+);
 const alice = '00000000-0000-4000-8000-000000000001',
   bob = '00000000-0000-4000-8000-000000000002';
 await db.query('insert into auth.users values ($1),($2)', [alice, bob]);
@@ -75,6 +81,15 @@ const oauth = async (op, a = {}, owner = null) =>
 const cardio = async (op, a = {}, owner = alice, token = null) =>
   (
     await db.query('select gym_cardio_execute($1,$2,$3,$4) as result', [
+      op,
+      a,
+      owner,
+      token,
+    ])
+  ).rows[0].result;
+const assistant = async (op, a = {}, owner = alice, token = null) =>
+  (
+    await db.query('select gym_assistant_execute($1,$2,$3,$4) as result', [
       op,
       a,
       owner,
@@ -750,6 +765,192 @@ await check(
       []
     );
     await assert.rejects(history(9902, { after: 9401 }));
+  }
+);
+await check(
+  'Assistant: next session, workout events with records, feedback merge',
+  async () => {
+    const carol = '00000000-0000-4000-8000-000000000077';
+    await db.query('insert into auth.users values ($1)', [carol]);
+    assert.equal((await assistant('get_next_session', {}, carol)).plan, null);
+    const later = new Date(Date.now() + 3 * 86400000).toISOString();
+    const soon = new Date(Date.now() + 86400000).toISOString();
+    const stale = new Date(Date.now() - 5 * 86400000).toISOString();
+    for (const [n, scheduled_at] of [
+      [801, later],
+      [802, soon],
+      [803, later],
+    ])
+      await run(
+        'create_plan',
+        {
+          request_id: key(n),
+          plan: { ...plan, name: 'Plan ' + n, scheduled_at },
+        },
+        carol
+      );
+    await db.query(
+      "update gym_plans set definition=jsonb_set(definition,'{scheduled_at}',to_jsonb($1::text)) where user_id=$2 and definition->>'name'='Plan 803'",
+      [stale, carol]
+    );
+    const next = await assistant('get_next_session', {}, carol);
+    assert.equal(next.plan.name, 'Plan 802');
+    assert.equal(next.plan.items[0].name, 'Bench');
+    assert.equal(next.plan.items[0].sets.length, 2);
+    assert.equal(next.plan.overdue, false);
+    assert.equal(next.last_workout, null);
+
+    // Earlier session: 50 kg. Started from plan 802: 60 kg -> new record.
+    const old = (
+      await db.query(
+        "insert into workouts(name,status,userid,created_at) values ('Alt','active',$1,now()-interval '2 days') returning id",
+        [carol]
+      )
+    ).rows[0].id;
+    const oldItem = (
+      await db.query(
+        'insert into workout_items(exerciseid,position,workout) values (1,1,$1) returning id',
+        [old]
+      )
+    ).rows[0].id;
+    await db.query(
+      'insert into sets(userid,workout_id,workout_item_id,type,is_finished,weight,reps) values ($1,$2,$3,$4,true,50,8)',
+      [carol, old, oldItem, 'normal']
+    );
+    await db.query(
+      "update workouts set status='finished',finished_at=now()-interval '2 days' where id=$1",
+      [old]
+    );
+    const started = await run(
+      'start_plan',
+      { id: next.plan.id, revision: 1 },
+      carol
+    );
+    const w = await run('get_workout', { id: started.workout_id }, carol);
+    await db.query(
+      'update sets set weight=60,reps=6,is_finished=true where id=$1',
+      [w.items[0].sets[0].id]
+    );
+    const running = await assistant('get_next_session', {}, carol);
+    assert.equal(running.active_workout.id, started.workout_id);
+    assert.equal(running.plan.name, 'Plan 801');
+    await db.exec(
+      `begin; set local role authenticated; set local request.jwt.claim.sub='${carol}'; update workouts set status='finished', finished_at=now() where id=${started.workout_id}; commit;`
+    );
+    const events = await assistant('list_events', {}, carol);
+    assert.deepEqual(
+      events.map((e) => e.type),
+      [
+        'workout_started',
+        'workout_finished',
+        'workout_started',
+        'workout_finished',
+      ]
+    );
+    const startedEvent = events[2];
+    assert.equal(startedEvent.payload.plan_id, next.plan.id);
+    const finished = events[3].payload;
+    assert.equal(finished.workout_id, started.workout_id);
+    assert.equal(finished.completed_sets, 1);
+    assert.equal(Number(finished.volume), 360);
+    assert.equal(finished.plan_id, next.plan.id);
+    assert.deepEqual(
+      finished.records.map((r) => [
+        r.name,
+        Number(r.weight),
+        Number(r.previous),
+      ]),
+      [['Bench', 60, 50]]
+    );
+    assert.deepEqual(
+      (
+        await assistant('list_events', { after: events[1].id, limit: 1 }, carol)
+      ).map((e) => e.id),
+      [events[2].id]
+    );
+    assert.deepEqual(await assistant('list_events', {}, bob), []);
+    assert.equal(
+      (await assistant('get_next_session', {}, carol)).last_workout.id,
+      started.workout_id
+    );
+
+    // Feedback without workout_id targets the latest finished workout.
+    await run(
+      'save_feedback',
+      {
+        workout_id: started.workout_id,
+        revision: 0,
+        difficulty: 7,
+        note: 'Gut',
+      },
+      carol
+    );
+    const fb = await assistant(
+      'log_workout_feedback',
+      { mood: 4, pain: 'Schulter zwickt', note: 'Kurz und knackig' },
+      carol
+    );
+    assert.equal(fb.workout_id, started.workout_id);
+    assert.equal(fb.difficulty, 7);
+    assert.equal(fb.mood, 4);
+    assert.equal(fb.pain, 'Schulter zwickt');
+    assert.equal(fb.note, 'Gut\nKurz und knackig');
+    assert.equal(fb.revision, 2);
+    const again = await assistant(
+      'log_workout_feedback',
+      { energy: 2, note: 'Kurz und knackig' },
+      carol
+    );
+    assert.equal(again.note, 'Gut\nKurz und knackig');
+    assert.equal(again.mood, 4);
+    assert.equal(again.energy, 2);
+    assert.equal(
+      (await run('get_feedback', { workout_id: started.workout_id }, carol))
+        .energy,
+      2
+    );
+    await assert.rejects(
+      assistant(
+        'log_workout_feedback',
+        { workout_id: started.workout_id, mood: 1 },
+        bob
+      )
+    );
+    await assert.rejects(
+      assistant('log_workout_feedback', { mood: 3 }, null, 'access')
+    );
+    await assert.rejects(assistant('get_webhook', {}, null, 'access'));
+    await assert.rejects(assistant('drop_everything', {}, carol));
+
+    // Webhook config is web-only; without pg_net events still land in the outbox.
+    assert.equal(await assistant('get_webhook', {}, carol), null);
+    const hook = await assistant(
+      'save_webhook',
+      { url: 'https://hub.example/api/event', enabled: true },
+      carol
+    );
+    assert.equal(hook.token.length, 64);
+    const same = await assistant(
+      'save_webhook',
+      { url: 'https://hub.example/api/event', enabled: false },
+      carol
+    );
+    assert.equal(same.token, hook.token);
+    assert.equal(same.enabled, false);
+    assert.notEqual(
+      (
+        await assistant(
+          'save_webhook',
+          { url: 'https://hub.example/api/event', rotate: true },
+          carol
+        )
+      ).token,
+      hook.token
+    );
+    await assert.rejects(
+      assistant('save_webhook', { url: 'http://insecure.example' }, carol)
+    );
+    assert.equal(await assistant('save_webhook', { url: '' }, carol), null);
   }
 );
 console.log(

@@ -87,6 +87,12 @@ const descriptions: Partial<Record<Operation, string>> = {
     'Private eigene Übung anlegen. request_id bei Wiederholung beibehalten.',
   update_exercise:
     'Neue private Version einer eigenen privaten Übung erzeugen. Gibt neue ID zurück; alte Workouts und Pläne behalten ihre Übungsversion. request_id bei Wiederholung beibehalten.',
+  get_next_session:
+    'Nächste geplante, noch nicht gestartete Einheit in einem Aufruf: Name/Split, Termin (scheduled_at, overdue wenn die Uhrzeit heute schon vorbei ist), Begründung, Übungen mit Namen und Zielsätzen. Dazu das letzte abgeschlossene Workout (days_ago) und ein gerade laufendes Workout. plan=null, wenn nichts geplant ist.',
+  log_workout_feedback:
+    'Feedback zu einem abgeschlossenen Workout speichern, z. B. nach der Frage „Wie war das Training?“. Ohne workout_id gilt das zuletzt beendete Workout. mood und energy 1–5 (5 = sehr gut), difficulty 1–10, pain kurz in eigenen Worten (z. B. „Schulter zwickt“), note frei. Nur genannte Felder ändern sich; note wird angehängt. Keine medizinische Interpretation.',
+  list_events:
+    'Trainingsereignisse (workout_started, workout_finished) aufsteigend nach ID. Ohne after die neuesten limit Ereignisse; zum Abfragen neuer Ereignisse after = höchste bekannte ID. workout_finished enthält Dauer, Sätze, Volumen und neue Bestleistungen (records).',
   get_context:
     'Freiwillige Trainingsbedingungen: verfügbare Zeit, Geräte, zu vermeidende Übungen und eigene Notizen. Keine medizinische Interpretation.',
 };
@@ -100,7 +106,7 @@ export function toolsFor(scopes: string[]) {
       annotations: {
         readOnlyHint: toolScopes[name as Operation] === 'training.read',
         destructiveHint: false,
-        idempotentHint: true,
+        idempotentHint: name !== 'log_workout_feedback',
         openWorldHint: false,
       },
     }));
