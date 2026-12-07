@@ -92,9 +92,12 @@ const server = createServer(async (req, res) => {
     if (url.pathname.includes('/rpc/')) {
       if (table === 'get_latest_finished_sets') return send([]);
       if (
-        !['gym_agent_execute', 'gym_cardio_execute', 'gym_oauth'].includes(
-          table
-        ) ||
+        ![
+          'gym_agent_execute',
+          'gym_cardio_execute',
+          'gym_assistant_execute',
+          'gym_oauth',
+        ].includes(table) ||
         req.headers.authorization !== 'Bearer fixture-service'
       )
         return send({ code: '42501', message: 'Denied' }, 403);

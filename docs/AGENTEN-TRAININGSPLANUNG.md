@@ -166,3 +166,33 @@ bei Datumsfiltern werden sie ausgeschlossen. `exercise_history` bleibt unveränd
 Migration: `202609140005_workout_chronology.sql`; getrennt von der App vor deren
 Freischaltung installieren. Sie ersetzt ausschließlich den Listing-Zweig, behält
 Funktionsberechtigungen und die vorgeschalteten OAuth-/Eigentümerprüfungen bei.
+
+## Assistenten: nächste Einheit, Feedback, Ereignisse (07.12.2026)
+
+Für Sprachassistenten (Kyx-Hub „Amy“). Migration
+`20261207100000_assistant_events_feedback.sql`, eigene Funktion
+`gym_assistant_execute` (gleiche Token-, Scope- und Rate-Limit-Prüfung wie Cardio).
+
+- `get_next_session` (`training.read`): nächster nicht gestarteter Plan. Zuerst
+  Pläne mit Termin ab heute (Europe/Berlin), frühester zuerst; sonst der neueste
+  Plan ohne Termin aus den letzten 14 Tagen. Dazu `last_workout` (mit `days_ago`)
+  und ein laufendes `active_workout`.
+- `log_workout_feedback` (`plans.write`): Stimmung und Energie 1–5, Schwierigkeit
+  1–10, Beschwerden und Notiz. Ohne `workout_id` gilt das zuletzt beendete Workout.
+  Nur genannte Felder ändern sich, die Notiz wird angehängt. Die Web-Ansicht zeigt
+  Stimmung/Energie/Beschwerden an; `save_feedback` aus der App bleibt unverändert.
+- `list_events` (`training.read`): Outbox `gym_events`, gefüllt per Trigger auf
+  `workouts` (`workout_started` beim Anlegen als aktiv, `workout_finished` beim
+  Wechsel auf beendet). `workout_finished` enthält Dauer, bestätigte Sätze,
+  Volumen und neue Bestgewichte (`records`, Vergleich über alle Übungsversionen).
+  Ohne `after` die neuesten Ereignisse, mit `after` alle neueren aufsteigend.
+- Webhook (nur über die Web-Sitzung unter „Agenten & Verbindungen“, nicht per MCP):
+  HTTPS-Adresse, Kyx Gym sendet bei jedem Ereignis
+  `POST {id,type,source,created_at,workout_id,payload}` mit
+  `Authorization: Bearer <token>`. Versand über `pg_net`; die Migration installiert
+  die Erweiterung, wenn verfügbar. Fehler beim Versand blockieren nie das Beenden
+  eines Workouts. Kein erneuter Versuch: Empfänger, die nichts verpassen dürfen,
+  gleichen zusätzlich über `list_events` ab.
+
+HTML-Kodierung: Datenbank und MCP-Antworten enthalten `&` unverändert
+(geprüft am 07.12.2026); doppelt kodierte Texte entstehen nicht in Kyx Gym.

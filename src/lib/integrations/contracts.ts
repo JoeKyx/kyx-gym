@@ -184,12 +184,60 @@ export const inputs = {
     })
     .strict(),
   get_feedback: z.object({ workout_id: id }).strict(),
+  get_next_session: z.object({}).strict(),
+  log_workout_feedback: z
+    .object({
+      workout_id: id.optional(),
+      mood: z.number().int().min(1).max(5).optional(),
+      energy: z.number().int().min(1).max(5).optional(),
+      difficulty: z.number().int().min(1).max(10).optional(),
+      pain: z.string().trim().max(500).optional(),
+      note: z.string().trim().max(2000).optional(),
+    })
+    .strict()
+    .refine(
+      (f) =>
+        f.mood !== undefined ||
+        f.energy !== undefined ||
+        f.difficulty !== undefined ||
+        f.pain !== undefined ||
+        !!f.note,
+      'Mindestens ein Feedback-Feld angeben'
+    ),
+  list_events: z
+    .object({
+      after: id.optional(),
+      limit: z.number().int().min(1).max(100).default(20),
+      type: z.enum(['workout_started', 'workout_finished']).optional(),
+    })
+    .strict(),
+  get_webhook: z.object({}).strict(),
+  save_webhook: z
+    .object({
+      url: z
+        .string()
+        .trim()
+        .max(2048)
+        .refine((u) => u === '' || /^https:\/\/[^\s/]+/.test(u), {
+          message: 'HTTPS-Adresse erforderlich',
+        }),
+      enabled: z.boolean().default(true),
+      rotate: z.boolean().default(false),
+    })
+    .strict(),
   list_connections: z
     .object({ after: key.optional(), limit: page.limit })
     .strict(),
   revoke_connection: z.object({ id: key }).strict(),
 } as const;
 export type Operation = keyof typeof inputs;
+export const assistantOperations: readonly Operation[] = [
+  'get_next_session',
+  'log_workout_feedback',
+  'list_events',
+  'get_webhook',
+  'save_webhook',
+];
 export const toolScopes: Partial<Record<Operation, Scope>> = {
   list_cardio_sessions: 'training.read',
   get_cardio_session: 'training.read',
@@ -204,6 +252,9 @@ export const toolScopes: Partial<Record<Operation, Scope>> = {
   list_plans: 'training.read',
   get_plan: 'training.read',
   get_context: 'training.read',
+  get_next_session: 'training.read',
+  list_events: 'training.read',
+  log_workout_feedback: 'plans.write',
   create_plan: 'plans.write',
   update_plan: 'plans.write',
   create_exercise: 'exercises.write',

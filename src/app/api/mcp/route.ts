@@ -135,6 +135,9 @@ export async function POST(request: Request) {
         ...(call.name.includes('plan') && data?.id
           ? { url: origin + '/dashboard/plans/' + data.id }
           : {}),
+        ...(call.name === 'get_next_session' && data?.plan?.id
+          ? { url: origin + '/dashboard/plans/' + data.plan.id }
+          : {}),
         ...(call.name === 'create_cardio_session' && data?.id
           ? { url: origin + '/dashboard/cardio' }
           : {}),

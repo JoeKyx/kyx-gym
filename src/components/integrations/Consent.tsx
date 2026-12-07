@@ -6,7 +6,8 @@ import { Scope } from '@/lib/integrations/contracts';
 export const scopeLabels: Record<Scope, string> = {
   'training.read':
     'Eigene Trainings, Verlauf, Pläne, Feedback und Trainingsbedingungen lesen',
-  'plans.write': 'Zukünftige Trainingspläne erstellen und bis zum Start ändern',
+  'plans.write':
+    'Zukünftige Trainingspläne und Cardio-Einheiten erstellen, Pläne bis zum Start ändern und Feedback zu Workouts speichern',
   'exercises.write':
     'Eigene private Übungen anlegen und als neue Version bearbeiten',
 };

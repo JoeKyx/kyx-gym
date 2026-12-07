@@ -3,7 +3,16 @@ import { useEffect, useState } from 'react';
 
 import { agentRequest } from '@/lib/integrations/client';
 
-type Feedback = { difficulty: number | null; note: string; revision: number };
+type Feedback = {
+  difficulty: number | null;
+  note: string;
+  revision: number;
+  mood?: number | null;
+  energy?: number | null;
+  pain?: string | null;
+  source?: 'web' | 'agent' | null;
+};
+const scale = ['', 'sehr schlecht', 'schlecht', 'okay', 'gut', 'sehr gut'];
 export default function WorkoutFeedback({ workoutId }: { workoutId: number }) {
   const [data, setData] = useState<Feedback>({
     difficulty: null,
@@ -36,7 +45,7 @@ export default function WorkoutFeedback({ workoutId }: { workoutId: number }) {
         workout_id: workoutId,
         ...data,
       });
-      setData({ difficulty: d.difficulty, note: d.note, revision: d.revision });
+      setData(d);
       setMessage('Feedback gespeichert.');
     } catch (e) {
       setMessage((e as Error).message);
@@ -52,6 +61,37 @@ export default function WorkoutFeedback({ workoutId }: { workoutId: number }) {
       <p>
         Dein Feedback hilft deinem Agenten, zukünftige Vorgaben einzuordnen.
       </p>
+      {(data.mood || data.energy || data.pain) && (
+        <dl className='grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded bg-gray-50 p-3 text-sm'>
+          {data.mood ? (
+            <>
+              <dt className='font-medium'>Stimmung</dt>
+              <dd>
+                {data.mood}/5 – {scale[data.mood]}
+              </dd>
+            </>
+          ) : null}
+          {data.energy ? (
+            <>
+              <dt className='font-medium'>Energie</dt>
+              <dd>
+                {data.energy}/5 – {scale[data.energy]}
+              </dd>
+            </>
+          ) : null}
+          {data.pain ? (
+            <>
+              <dt className='font-medium'>Beschwerden</dt>
+              <dd>{data.pain}</dd>
+            </>
+          ) : null}
+          {data.source === 'agent' && (
+            <dd className='col-span-2 text-gray-500'>
+              Von deinem Assistenten erfasst.
+            </dd>
+          )}
+        </dl>
+      )}
       <label className='block'>
         Wie schwer war es?
         <select

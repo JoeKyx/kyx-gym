@@ -240,6 +240,22 @@ const cardioRead = await (
 ).json();
 assert.equal(cardioRead.result.structuredContent.data.rounds, 10);
 pass('MCP cardio creation, idempotency and readback');
+const nextSession = await (
+  await rpc('tools/call', { name: 'get_next_session', arguments: {} })
+).json();
+assert.ok(!nextSession.result.isError);
+assert.ok('plan' in nextSession.result.structuredContent.data);
+assert.ok('last_workout' in nextSession.result.structuredContent.data);
+const events = await (
+  await rpc('tools/call', { name: 'list_events', arguments: { limit: 5 } })
+).json();
+assert.ok(!events.result.isError);
+assert.ok(Array.isArray(events.result.structuredContent.data));
+const webhookViaMcp = await (
+  await rpc('tools/call', { name: 'save_webhook', arguments: { url: '' } })
+).json();
+assert.equal(webhookViaMcp.error.message, 'Unknown tool');
+pass('MCP next session, events, webhook config stays web-only');
 const invalid = await (
   await rpc('tools/call', {
     ...request,
